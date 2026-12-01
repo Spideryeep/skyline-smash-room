@@ -436,19 +436,48 @@ const PRIVACY_EMAIL = String(process.env.PRIVACY_EMAIL || "").trim();
 function privacyPage() {
   let page;
   try { page = fs.readFileSync(path.join(__dirname, "privacy.html"), "utf8"); } catch { return null; }
+  return page.replace("{{CONTACT}}", contactHtml());
+}
+function contactHtml() {
   const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const contact = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(PRIVACY_EMAIL)
+  return /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(PRIVACY_EMAIL)
     ? `<a href="mailto:${esc(PRIVACY_EMAIL)}">${esc(PRIVACY_EMAIL)}</a>`
     : "[CONTACT EMAIL]";
-  return page.replace("{{CONTACT}}", contact);
 }
 const PRIVACY = privacyPage();
+
+// The game's homepage (the Website field of the Meta store listing): the
+// server's own address, e.g. https://skyline-smash-room.onrender.com/
+// Its pictures are in site/, and only the files listed here are served.
+const SITE_DIR = path.join(__dirname, "site");
+const SITE_FILES = { "icon.png": "image/png", "shot1.jpg": "image/jpeg", "shot2.jpg": "image/jpeg", "shot3.jpg": "image/jpeg", "shot4.jpg": "image/jpeg" };
+function homePage() {
+  let page;
+  try { page = fs.readFileSync(path.join(SITE_DIR, "index.html"), "utf8"); } catch { return null; }
+  return page.replace("{{CONTACT}}", contactHtml());
+}
+const HOME = homePage();
 
 const server = http.createServer((req, res) => {
   if (req.url && /^\/privacy(\.html)?\/?(\?.*)?$/.test(req.url)) {
     if (!PRIVACY) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("Not found\n"); }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "max-age=300" });
     return res.end(PRIVACY);
+  }
+  const url = String(req.url || "/").split("?")[0];
+  if (url.startsWith("/site/")) {
+    const name = url.slice(6);
+    const type = Object.prototype.hasOwnProperty.call(SITE_FILES, name) ? SITE_FILES[name] : null;
+    let data = null;
+    if (type) { try { data = fs.readFileSync(path.join(SITE_DIR, name)); } catch {} }
+    if (!data) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("Not found\n"); }
+    res.writeHead(200, { "content-type": type, "cache-control": "max-age=3600" });
+    return res.end(data);
+  }
+  if ((url === "/" || url === "/index.html") && HOME && /text\/html/.test(String(req.headers.accept || ""))) {
+    // a web browser gets the homepage; anything else gets the plain line below
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "max-age=300" });
+    return res.end(HOME);
   }
   // Render (and people) can open the address in a browser to check it's up.
   let players = 0;

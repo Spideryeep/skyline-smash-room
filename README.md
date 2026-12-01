@@ -92,6 +92,10 @@ To check that Render runs this version, open your server address with
 
 The server shows the game's privacy policy at `https://skyline-smash-room.onrender.com/privacy` (the text is in `privacy.html`). Use that address in the Meta store listing's Privacy Policy box. To put your contact email on it: Render, the skyline-smash-room service, **Environment**, add `PRIVACY_EMAIL` with the email address, and save. Until then the page shows `[CONTACT EMAIL]`. If the game starts collecting anything new, update `privacy.html` and the date at the top.
 
+## Website
+
+The server is also the game's website: open `https://skyline-smash-room.onrender.com/` in a browser and you get the Superforce VR homepage (logo, pictures, what the game is, a link to the privacy policy and the same contact email as `PRIVACY_EMAIL`). Use that address in the Meta store listing's Website box. The page is `site/index.html` and its pictures are in `site/`. The old "server is running" line is still at `/status`.
+
 ## Update the server on Render
 
 Render runs whatever is in the GitHub repository. After Claude pushes a change:
