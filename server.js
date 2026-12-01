@@ -83,7 +83,7 @@ function setOwner(ws, ok, how) {
   ws.owner = !!ok;
   send(ws, { t: ok ? "owner_ok" : "owner_no", how });
   tellOwners(ws.room);
-  if (ok) { sendLists(ws); sendPending(ws); }
+  if (ok) { sendLists(ws); sendPending(ws); sendReports(ws); }
 }
 
 // Meta's own check of a user proof from the Platform SDK.
@@ -136,6 +136,13 @@ function loadLists() {
     for (const b of j.bans || []) if (validPid(b.pid)) bans.set(b.pid, { name: cleanName(b.name), until: Number(b.until) || 0 });
     for (const m of j.mods || []) if (validPid(m.pid)) mods.set(m.pid, cleanName(m.name));
     for (const [n, pid] of Object.entries(j.seen || {})) if (validPid(pid)) seen.set(cleanName(n), pid);
+    for (const r of (Array.isArray(j.reports) ? j.reports : []).slice(-100)) {
+      const rid = Number(r.rid);
+      if (!(rid > 0)) continue;
+      reports.set(rid, { rid, from: cleanName(r.from), fromPid: validPid(r.fromPid) ? r.fromPid : "", pid: validPid(r.pid) ? r.pid : "",
+        name: cleanName(r.name), why: REPORT_WHY.includes(r.why) ? r.why : "SOMETHING ELSE", room: String(r.room || "").slice(0, 6), at: Number(r.at) || 0 });
+      nextReport = Math.max(nextReport, rid + 1);
+    }
     fresh = false;
   } catch { /* first start, or the file is gone */ }
 }
@@ -146,6 +153,7 @@ function saveLists() {
     bans: [...bans].map(([pid, b]) => ({ pid, name: b.name, until: b.until })),
     mods: [...mods].map(([pid, name]) => ({ pid, name })),
     seen: Object.fromEntries([...seen].slice(-2000)),
+    reports: [...reports.values()].slice(-100),
   };
   try {
     fs.writeFileSync(DATA_FILE + ".tmp", JSON.stringify(j));
@@ -232,6 +240,52 @@ function sendLists(ws) {
     bans: [...bans].filter(([pid]) => banLeft(pid) !== 0).map(([pid, b]) => ({ pid, name: b.name, until: b.until, left: b.until ? b.until - now : -1 })),
     mods: [...mods].map(([pid, name]) => ({ pid, name })),
   });
+}
+
+// ---------------------------------------------------------------- reports
+// Any player can report another player in their room (v0.22.24). The report
+// goes to the Owner straight away if they're on, or when they're next
+// confirmed, and is written to the server's log. The Owner can ban from it
+// or dismiss it. The newest 100 are kept with the lists.
+const REPORT_WHY = ["MEAN OR RUDE", "CHEATING", "BAD NAME", "ANNOYING ME", "SOMETHING ELSE"];
+const reports = new Map();   // report id -> { rid, from, fromPid, pid, name, why, room, at }
+let nextReport = 1;
+
+function reportOut(r) {
+  return { rid: r.rid, from: r.from, name: r.name, why: r.why, room: r.room, at: r.at };
+}
+
+function sendReports(ws) {
+  send(ws, { t: "reports", list: [...reports.values()].map(reportOut) });
+}
+
+function onReport(ws, m) {
+  if (m.t === "report_done") {
+    if (!ws.owner) return;
+    const rid = Number(m.rid);
+    if (!reports.delete(rid)) return;
+    saveLists();
+    for (const o of owners()) send(o, { t: "report_gone", rid });
+    return;
+  }
+  // "report"
+  const t = ws.room && ws.room.players.get(Number(m.id));
+  if (!t || t === ws) return send(ws, { t: "report_no", why: "not_found" });
+  const name = t.name || "A PLAYER";
+  const now = Date.now();
+  if (now - (ws.lastReport || 0) < 5000) return send(ws, { t: "report_no", why: "wait", name });
+  ws.lastReport = now;
+  if (!ws.reported) ws.reported = new Map();
+  if (now - (ws.reported.get(t.id) || 0) < 10 * 60000) return send(ws, { t: "report_ok", name, again: true, owner_on: owners().length > 0 });
+  ws.reported.set(t.id, now);
+  const why = REPORT_WHY.includes(String(m.why)) ? String(m.why) : "SOMETHING ELSE";
+  const r = { rid: nextReport++, from: ws.name || "A PLAYER", fromPid: ws.pid || "", pid: t.pid || "", name, why, room: ws.room.code, at: now };
+  reports.set(r.rid, r);
+  while (reports.size > 100) reports.delete(reports.keys().next().value);
+  saveLists();
+  console.log(`report ${r.rid}: ${r.from} reported ${r.name} (${r.pid || "old game"}) in room ${r.room}: ${r.why}`);
+  for (const o of owners()) send(o, { t: "report_in", ...reportOut(r) });
+  send(ws, { t: "report_ok", name, owner_on: owners().length > 0 });
 }
 
 function sendPending(ws) {
@@ -384,6 +438,9 @@ function onControl(ws, text) {
     case "ban": case "ban_answer": case "mod": case "unmod": case "unban": case "lists": case "restore":
       onTools(ws, m);
       break;
+    case "report": case "report_done":
+      onReport(ws, m);
+      break;
     case "create": {
       const room = makeRoom(m.public === true);
       if (!room) return send(ws, { t: "error", why: "full" });
@@ -497,7 +554,7 @@ const server = http.createServer((req, res) => {
       const pid = req.url.slice(q + 5).split("&")[0];
       if (validPid(pid)) ban = banLeft(pid);
     }
-    res.end(JSON.stringify({ v: PROTOCOL, bans: true, ban, rooms: live, players, public: open, early: EARLY, owner_check: OWNER_KEY.length >= 8 || !!(META_APP_ID && META_APP_SECRET && OWNER_META_ID) }));
+    res.end(JSON.stringify({ v: PROTOCOL, bans: true, reports: true, ban, rooms: live, players, public: open, early: EARLY, owner_check: OWNER_KEY.length >= 8 || !!(META_APP_ID && META_APP_SECRET && OWNER_META_ID) }));
     return;
   }
   res.writeHead(200, { "content-type": "text/plain" });

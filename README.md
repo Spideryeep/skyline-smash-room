@@ -88,6 +88,23 @@ room, not just the one it happened in.
 To check that Render runs this version, open your server address with
 `/rooms` on the end. The text should include `"bans":true`.
 
+## Player reports
+
+Anyone in a room can report another player in the same room from the game
+(the ROOM BOARD on the apartment wall: REPORT A PLAYER, pick who, pick why).
+
+- The server keeps each report: who reported whom, the reason (one of five
+  set reasons, no typed text), the room and the time. It keeps the newest 100
+  in `lists.json`.
+- The Owner gets each report as it comes in, and every waiting report when
+  they're next confirmed as the Owner. They show under REPORTS in the Owner
+  Menu, where the Owner can ban that player or dismiss the report.
+- One report every 5 seconds per player, and reporting the same player again
+  within 10 minutes doesn't make a second report.
+
+To check that Render runs this version, the `/rooms` text should include
+`"reports":true`.
+
 ## Privacy policy
 
 The server shows the game's privacy policy at `https://skyline-smash-room.onrender.com/privacy` (the text is in `privacy.html`). Use that address in the Meta store listing's Privacy Policy box. To put your contact email on it: Render, the skyline-smash-room service, **Environment**, add `PRIVACY_EMAIL` with the email address, and save. Until then the page shows `[CONTACT EMAIL]`. If the game starts collecting anything new, update `privacy.html` and the date at the top.

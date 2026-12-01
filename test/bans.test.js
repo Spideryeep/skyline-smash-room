@@ -139,6 +139,45 @@ async function main() {
     check(ke2 && ke2.why === "kicked", "it can't come straight back to that room");
     old2.close();
 
+    // reports: a player reports another player in their room; the Owner gets it
+    const ra = await client("ALICE", "e".repeat(32));
+    await ra.wait("you");
+    const rb = await client("BOB", "f".repeat(32));
+    await rb.wait("you");
+    ra.say({ t: "report", id: 5, why: "CHEATING" });
+    const out = await ra.wait("report_no");
+    check(!!out && out.why === "not_found", "you can't report anyone while you're not in a room");
+    ra.say({ t: "create", public: false });
+    const ja = await ra.wait("joined");
+    rb.say({ t: "join", code: ja.code });
+    const jb = await rb.wait("joined");
+    ra.say({ t: "report", id: ja.id, why: "CHEATING" });
+    const self = await ra.wait("report_no");
+    check(!!self && self.why === "not_found", "you can't report yourself");
+    await new Promise((r) => setTimeout(r, 5100));
+    ra.say({ t: "report", id: jb.id, why: "CHEATING" });
+    const rok = await ra.wait("report_ok");
+    check(!!rok && rok.name === "BOB" && rok.owner_on === true, "a player reports another player in their room");
+    const rin = await owner.wait("report_in");
+    check(!!rin && rin.name === "BOB" && rin.from === "ALICE" && rin.why === "CHEATING" && rin.room === ja.code, "the Owner gets the report straight away");
+    const sneaky = await rb.wait("report_in", 300);
+    check(!sneaky, "the reported player doesn't see the report");
+    ra.say({ t: "report", id: jb.id, why: "BAD NAME" });
+    const fast = await ra.wait("report_no");
+    check(!!fast && fast.why === "wait", "reports a few seconds apart are refused");
+    rb.say({ t: "report", id: ja.id, why: "<script>" });
+    await rb.wait("report_ok");
+    const odd = await owner.wait("report_in");
+    check(!!odd && odd.why === "SOMETHING ELSE", "a made-up reason is kept as SOMETHING ELSE");
+    owner.say({ t: "report_done", rid: odd.rid });
+    const gone = await owner.wait("report_gone");
+    check(!!gone && gone.rid === odd.rid, "the Owner dismisses a report");
+    rb.say({ t: "report_done", rid: rin.rid });
+    const notGone = await owner.wait("report_gone", 400);
+    check(!notGone, "only the Owner can dismiss a report");
+    ra.close();
+    rb.close();
+
     // the lists survive a server restart (on Render, until the free plan wipes the disk)
     for (const c of [owner, mod, bad]) c.close();
     srv.kill();
@@ -152,6 +191,9 @@ async function main() {
     const owner2 = await client("LEO", PIDS.owner);
     owner2.say({ t: "owner", key: KEY });
     await owner2.wait("owner_ok");
+    const kept = await owner2.wait("reports");
+    check(!!kept && kept.list.length === 1 && kept.list[0].name === "BOB" && kept.list[0].why === "CHEATING" && !("fromPid" in kept.list[0]),
+      "a report the Owner didn't dismiss is still there after a restart");
     owner2.say({ t: "unban", name: "BADC" });
     check(!!(await owner2.wait("unban_ok")), "the Owner unbans BADC");
     check((await status(PIDS.bad)).ban === 0, "BADC is no longer banned");
