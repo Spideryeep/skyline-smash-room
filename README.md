@@ -77,6 +77,12 @@ room, not just the one it happened in.
 - A mod has the Ban Hammer only. A mod's ban is a request: it waits for the
   Owner to say yes (and pick how long) before anyone is banned.
 - Nobody can ban the Owner.
+- Trusted mods (game v0.22.31): the Owner can make a mod a trusted mod
+  (`trust` / `untrust`). A trusted mod's blue Ban Hammer bans straight away
+  for one day, with no wait for the Owner, at most once every 3 seconds. It
+  can't ban the Owner or another mod, and the Owner is told who banned whom.
+  The Owner's own blue hammer bans for a day too. The mod list saves who is
+  trusted.
 - A player on an old version of the game (from before bans) has no player id,
   so they can't be banned for good. The Owner's ban kicks them out of the room
   instead and keeps their connection out of that room for 10 minutes. A mod is
@@ -135,4 +141,5 @@ npm install
 npm test
 ```
 The test starts its own copy of the server with a made-up key and checks the
-Owner check, bans, mod requests, unbans and that the lists survive a restart.
+Owner check, bans, mod requests, trusted mods and the blue hammer, unbans and
+that the lists survive a restart.
