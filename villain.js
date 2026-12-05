@@ -6,10 +6,18 @@
 //   vote   everyone votes for a map (VOTE_MS); the most votes wins (a tie is
 //          picked at random among the tied maps, no votes = a random map)
 //   round  one random player is the villain; the rest are civilians and have
-//          to survive ROUND_MS. The villain catches them by touching them.
+//          to survive ROUND_MS. v0.22.38 (Leo: "when the villain touches you,
+//          you don't die, but it has to like kill you with the superpowers"):
+//          each civilian has CIV_HP health; the villain's punches and powers
+//          take it away ({t:"vhit"}), and at 0 they're caught. The starter
+//          villain can't finish anyone with hits ("keep": they stay on 1):
+//          it grabs a worn-down civilian and pulls them apart ({t:"vrip"}).
 //   end    who won, for END_MS, then the next vote
 //
-// The game sends {t:"vvote", map} and {t:"vcatch", id}; the server sends
+// The game sends {t:"vvote", map}, {t:"vhit", id, dmg, keep, v} and
+// {t:"vrip", id} (v0.22.38; the old touch catch {t:"vcatch"} is gone). The
+// civilian hit gets {t:"vhurt", by, dmg, v} to be knocked about; everyone gets
+// {t:"vripped", id} to see them burst. The server sends
 // {t:"vstate", ...} to everyone in the room whenever anything changes, and to
 // a player as they join.
 
@@ -18,9 +26,13 @@ const ROUND_MS = 3 * 60 * 1000;
 const END_MS = 8 * 1000;
 const MAPS = 4;            // the game's map list has this many entries
 const MIN_PLAYERS = 2;
+const CIV_HP = 6;           // v0.22.38: a civilian's health each round
+const MAX_HIT = 3;          // the most one hit takes away
+const RIP_HP = 2;           // worn down this far: the starter villain can pull them apart
+const HIT_GAP_MS = 300;     // one hit per civilian this often
 
 function fresh() {
-  return { phase: "wait", votes: new Map(), map: -1, villain: 0, lastVillain: 0, caught: new Set(), endsAt: 0, win: "", round: 0 };
+  return { phase: "wait", votes: new Map(), map: -1, villain: 0, lastVillain: 0, caught: new Set(), endsAt: 0, win: "", round: 0, hp: new Map(), hitAt: new Map() };
 }
 
 function state(room) {
@@ -32,10 +44,13 @@ function packet(room, now) {
   const v = state(room);
   const votes = {};
   for (const [id, m] of v.votes) votes[id] = m;
+  const hp = {};
+  for (const [id, h] of v.hp) hp[id] = h;
   return {
     t: "vstate", phase: v.phase, map: v.map, villain: v.villain,
     left_ms: v.endsAt ? Math.max(0, v.endsAt - now) : 0,
     round_ms: ROUND_MS, caught: [...v.caught], votes, win: v.win, round: v.round,
+    hp, hp_max: CIV_HP, rip_hp: RIP_HP,
   };
 }
 
@@ -56,6 +71,7 @@ function startVote(room, now) {
   v.map = -1;
   v.villain = 0;
   v.caught.clear();
+  v.hp.clear();
   v.win = "";
   v.endsAt = now + VOTE_MS;
 }
@@ -75,6 +91,9 @@ function startRound(room, now) {
   v.villain = ids[Math.floor(Math.random() * ids.length)];
   v.lastVillain = v.villain;
   v.caught.clear();
+  v.hp.clear();
+  v.hitAt.clear();
+  for (const id of room.players.keys()) if (id !== v.villain) v.hp.set(id, CIV_HP);
   v.win = "";
   v.round++;
   v.phase = "round";
@@ -117,6 +136,7 @@ function onLeave(room, ws, send, now = Date.now()) {
   const v = room.v;
   v.votes.delete(ws.id);
   v.caught.delete(ws.id);
+  v.hp.delete(ws.id);
   if (v.phase === "round") {
     if (ws.id === v.villain) endRound(room, "civilians", now);
     else checkCaught(room, now);
@@ -138,11 +158,29 @@ function onMessage(ws, m, send, now = Date.now()) {
     if (v.phase !== "vote" || !Number.isInteger(map) || map < 0 || map >= MAPS) return;
     v.votes.set(ws.id, map);
     tell(room, send, now);
-  } else if (m.t === "vcatch") {
-    // only the villain catches, only civilians in this room, once each
+  } else if (m.t === "vhit" || m.t === "vrip") {
+    // only the villain, only civilians still free in this room
     const id = Number(m.id);
     if (v.phase !== "round" || ws.id !== v.villain || id === v.villain || !room.players.has(id) || v.caught.has(id)) return;
-    v.caught.add(id);
+    let hp = v.hp.has(id) ? v.hp.get(id) : CIV_HP;
+    if (m.t === "vrip") {
+      // pulled apart: only once they're worn down
+      if (hp > RIP_HP) return;
+      v.hp.set(id, 0);
+      v.caught.add(id);
+      for (const [, other] of room.players) send(other, { t: "vripped", id, by: ws.id });
+    } else {
+      if (now - (v.hitAt.get(id) || 0) < HIT_GAP_MS) return;
+      v.hitAt.set(id, now);
+      let dmg = Math.round(Number(m.dmg));
+      if (!Number.isFinite(dmg)) return;
+      dmg = Math.max(1, Math.min(MAX_HIT, dmg));
+      hp = Math.max(m.keep ? Math.min(hp, 1) : 0, hp - dmg);
+      v.hp.set(id, hp);
+      const vel = Array.isArray(m.v) && m.v.length === 3 ? m.v.map(n => Math.max(-30, Math.min(30, Number(n) || 0))) : [0, 0, 0];
+      send(room.players.get(id), { t: "vhurt", by: ws.id, dmg, v: vel, hp });
+      if (hp <= 0) v.caught.add(id);
+    }
     checkCaught(room, now);
     tell(room, send, now);
   }
@@ -171,4 +209,4 @@ function tick(rooms, send, now = Date.now()) {
   }
 }
 
-module.exports = { onEnter, onLeave, onMessage, tick, VOTE_MS, ROUND_MS, END_MS, MAPS, MIN_PLAYERS };
+module.exports = { onEnter, onLeave, onMessage, tick, VOTE_MS, ROUND_MS, END_MS, MAPS, MIN_PLAYERS, CIV_HP, MAX_HIT, RIP_HP, HIT_GAP_MS };
