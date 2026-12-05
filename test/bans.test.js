@@ -126,6 +126,7 @@ async function main() {
     old.say({ t: "join", code });
     const oj = await old.wait("joined");
     check(!!oj, "a player with an old game joins");
+    mod.inbox = mod.inbox.filter((x) => x.t !== "tool_no");   // the "no" when it tried to make a mod
     mod.say({ t: "ban", id: oj.id, mins: 0 });
     const on = await mod.wait("tool_no");
     check(on && on.why === "old_game", "a mod is told that player has an old game");
@@ -224,6 +225,11 @@ async function main() {
     check(!!nt && nt.why === "not_trusted" && (await status("e".repeat(32))).ban === 0, "a plain mod's blue hammer does nothing");
     victim.say({ t: "trust", name: "VICTIM" });
     check(!(await victim.wait("mod", 400)), "a player can't make themselves a trusted mod");
+    const na = await victim.wait("tool_no");
+    check(!!na && na.why === "not_allowed", "and the server says so (no silence)");
+    victim.say({ t: "ban", name: "MODB" });
+    const na2 = await victim.wait("tool_no");
+    check(!!na2 && na2.why === "not_allowed", "a player's ban gets a plain no too");
     owner2.say({ t: "trust", name: "MODB" });
     const tr = await mod2.wait("mod");
     check(!!tr && tr.on === true && tr.trusted === true && !!(await owner2.wait("trust_ok")), "the Owner makes MODB a trusted mod");
@@ -241,9 +247,23 @@ async function main() {
     owner2.say({ t: "mod", name: "MODX" });
     await modx.wait("mod");
     await owner2.wait("mod_ok");
+    // v0.22.32: another TRUSTED mod is safe from the blue hammer
+    owner2.say({ t: "trust", name: "MODX" });
+    await modx.wait("mod");
+    await owner2.wait("trust_ok");
+    await new Promise((r) => setTimeout(r, 3100));
     mod2.say({ t: "ban", name: "MODX", blue: true });
     const no3 = await mod2.wait("tool_no");
-    check(!!no3 && no3.why === "mod" && (await status("f".repeat(32))).ban === 0, "a trusted mod can't ban another mod");
+    check(!!no3 && no3.why === "trusted" && (await status("f".repeat(32))).ban === 0, "a trusted mod can't ban another trusted mod");
+    // v0.22.32 (Leo: "make it so that blue hammers can ban mods"): a plain mod, yes
+    owner2.say({ t: "untrust", name: "MODX" });
+    await modx.wait("mod");
+    await owner2.wait("trust_ok");
+    await new Promise((r) => setTimeout(r, 3100));
+    mod2.say({ t: "ban", name: "MODX", blue: true });
+    const mb = await modx.wait("banned");
+    check(!!mb && (await status("f".repeat(32))).ban > 0 && !!(await mod2.wait("ban_ok")), "a trusted mod's blue hammer bans a plain mod");
+    await new Promise((r) => setTimeout(r, 3100));
     const v2 = await client("VICTIMB", "1".repeat(32));
     await v2.wait("you");
     owner2.say({ t: "ban", name: "VICTIMB", blue: true, mins: 0 });

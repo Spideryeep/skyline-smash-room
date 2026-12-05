@@ -80,9 +80,11 @@ room, not just the one it happened in.
 - Trusted mods (game v0.22.31): the Owner can make a mod a trusted mod
   (`trust` / `untrust`). A trusted mod's blue Ban Hammer bans straight away
   for one day, with no wait for the Owner, at most once every 3 seconds. It
-  can't ban the Owner or another mod, and the Owner is told who banned whom.
-  The Owner's own blue hammer bans for a day too. The mod list saves who is
-  trusted.
+  can't ban the Owner or another trusted mod (from game v0.22.32 it can ban
+  plain mods), and the Owner is told who banned whom. The Owner's own blue
+  hammer bans for a day too. The mod list saves who is trusted.
+- A ban or mod tool from someone who isn't the Owner or a mod gets a plain
+  `tool_no` with `why: "not_allowed"` (v0.22.32; before, it got no answer).
 - A player on an old version of the game (from before bans) has no player id,
   so they can't be banned for good. The Owner's ban kicks them out of the room
   instead and keeps their connection out of that room for 10 minutes. A mod is

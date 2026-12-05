@@ -122,7 +122,8 @@ function metaCheck(userId, nonce, finish) {
 // v0.22.31: the Owner can make a mod a TRUSTED MOD. A trusted mod's blue Ban
 // Hammer bans straight away (for BLUE_BAN_MINS), with no wait for the Owner,
 // and the Owner is told who banned whom. Only the Owner can make or remove
-// trusted mods; a trusted mod can't ban the Owner or another mod.
+// trusted mods; a trusted mod can't ban the Owner or another trusted mod
+// (v0.22.32: plain mods, yes).
 //
 // The lists are saved to DATA_FILE. Render's free plan forgets files when the
 // server restarts, so the Owner's game keeps a copy too and puts the lists
@@ -306,7 +307,7 @@ function onTools(ws, m) {
   const isTrusted = isMod && trusted.has(ws.pid);
   switch (m.t) {
     case "ban": {
-      if (!ws.owner && !isMod) return;
+      if (!ws.owner && !isMod) return send(ws, { t: "tool_no", why: "not_allowed", name: cleanName(m.name) });
       const blue = m.blue === true;
       if (blue && !ws.owner && !isTrusted) return send(ws, { t: "tool_no", why: "not_trusted", name: cleanName(m.name) });
       const t = findTarget(ws, m);
@@ -324,8 +325,10 @@ function onTools(ws, m) {
         return send(ws, { t: "ban_ok", name: t.name, mins, blue });
       }
       if (blue) {
-        // a trusted mod's blue hammer: banned straight away
-        if (mods.has(t.pid)) return send(ws, { t: "tool_no", why: "mod", name: t.name });
+        // a trusted mod's blue hammer: banned straight away. v0.22.32 (Leo:
+        // "make it so that blue hammers can ban mods"): plain mods too, but
+        // not another trusted mod (only the Owner can ban those)
+        if (trusted.has(t.pid)) return send(ws, { t: "tool_no", why: "trusted", name: t.name });
         const now = Date.now();
         if (now - (ws.lastReq || 0) < 3000) return send(ws, { t: "tool_no", why: "wait", name: t.name });
         ws.lastReq = now;
@@ -346,7 +349,7 @@ function onTools(ws, m) {
       return send(ws, { t: "ban_sent", name: t.name, owner_on: owners().length > 0 });
     }
     case "ban_answer": {
-      if (!ws.owner) return;
+      if (!ws.owner) return send(ws, { t: "tool_no", why: "not_allowed", name: cleanName(m.name) });
       const r = pending.get(Number(m.rid));
       if (!r) return;
       pending.delete(Number(m.rid));
@@ -358,7 +361,7 @@ function onTools(ws, m) {
     }
     case "mod":
     case "unmod": {
-      if (!ws.owner) return;
+      if (!ws.owner) return send(ws, { t: "tool_no", why: "not_allowed", name: cleanName(m.name) });
       const t = findTarget(ws, m);
       if (!t || !t.pid) return send(ws, { t: "tool_no", why: "not_found", name: cleanName(m.name) });
       const on = m.t === "mod";
@@ -370,7 +373,7 @@ function onTools(ws, m) {
     case "trust":
     case "untrust": {
       // v0.22.31: trusted mods (a mod whose blue Ban Hammer bans straight away)
-      if (!ws.owner) return;
+      if (!ws.owner) return send(ws, { t: "tool_no", why: "not_allowed", name: cleanName(m.name) });
       const t = findTarget(ws, m);
       if (!t || !t.pid) return send(ws, { t: "tool_no", why: "not_found", name: cleanName(m.name) });
       const on = m.t === "trust";
@@ -380,7 +383,7 @@ function onTools(ws, m) {
       return send(ws, { t: "trust_ok", name: t.name, on });
     }
     case "unban": {
-      if (!ws.owner) return;
+      if (!ws.owner) return send(ws, { t: "tool_no", why: "not_allowed", name: cleanName(m.name) });
       // Every ban that matches: the player id the Owner's list gave, every
       // ban kept under that name (someone else may play under the name now,
       // or the banned game was put on again), and the player aimed at.
