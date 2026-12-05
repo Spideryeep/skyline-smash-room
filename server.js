@@ -22,7 +22,8 @@ const RATE_BYTES = 400 * 1024;       // per player, per second, before we drop
 const PROTOCOL = 1;
 const KEEP_EMPTY_MS = 15 * 60 * 1000;  // how long an empty private room keeps its code
 
-const Villain = require("./villain");   // v0.22.33: Be the Villain rounds
+const Villain = require("./villain");
+const Worthy = require("./worthy");     // v0.22.35: the Owner makes players worthy of the Storm Hammer   // v0.22.33: Be the Villain rounds
 const rooms = new Map();             // code -> { code, public, players: Map(id -> ws) }
 let nextId = 2;                      // ids start at 2 (1 means "nobody" in the game)
 
@@ -435,6 +436,7 @@ function enter(ws, room) {
   }
   if (ws.owner) tellOwners(room);
   Villain.onEnter(room, ws, send);
+  Worthy.onEnter(room, ws, send);
 }
 
 function leave(ws) {
@@ -444,6 +446,7 @@ function leave(ws) {
   ws.room = null;
   for (const [, other] of room.players) send(other, { t: "peer_left", id: ws.id });
   Villain.onLeave(room, ws, send);
+  Worthy.onLeave(room, ws, send);
   if (room.players.size === 0) {
     // A private room stays open a while after everyone has gone, so its code
     // still works when a headset went to sleep (taken off to tell a friend the
@@ -514,6 +517,9 @@ function onControl(ws, text) {
       break;
     case "vvote": case "vcatch":
       Villain.onMessage(ws, m, send);
+      break;
+    case "worthy": case "hlift": case "hdrop": case "hback":
+      Worthy.onMessage(ws, m, send);
       break;
     case "owner": {
       ws.ownerTries = (ws.ownerTries || 0) + 1;
@@ -603,7 +609,7 @@ const server = http.createServer((req, res) => {
       const pid = req.url.slice(q + 5).split("&")[0];
       if (validPid(pid)) ban = banLeft(pid);
     }
-    res.end(JSON.stringify({ v: PROTOCOL, bans: true, reports: true, trusted: true, villain: true, ban, rooms: live, players, public: open, early: EARLY, owner_check: OWNER_KEY.length >= 8 || !!(META_APP_ID && META_APP_SECRET && OWNER_META_ID) }));
+    res.end(JSON.stringify({ v: PROTOCOL, bans: true, reports: true, trusted: true, villain: true, worthy: true, ban, rooms: live, players, public: open, early: EARLY, owner_check: OWNER_KEY.length >= 8 || !!(META_APP_ID && META_APP_SECRET && OWNER_META_ID) }));
     return;
   }
   res.writeHead(200, { "content-type": "text/plain" });
