@@ -113,6 +113,26 @@ Anyone in a room can report another player in the same room from the game
 To check that Render runs this version, the `/rooms` text should include
 `"reports":true`.
 
+## Be the Villain (game v0.22.33)
+
+Villain rooms are separate from normal rooms: a player who presses BE THE
+VILLAIN goes to a villain room with space (or a new one), and normal players
+never land in one. The server runs each villain room's rounds so every
+headset agrees:
+
+- **wait:** fewer than 2 players.
+- **vote:** 20 seconds to vote for one of 4 maps. Most votes wins; a tie is
+  picked at random, no votes means a random map.
+- **round:** a random player is the villain (not the same one twice in a
+  row when there's a choice) and has 3 minutes to catch everyone. Only the
+  villain's catches count, once per civilian. The civilians win when the
+  clock runs out or the villain leaves; the villain wins by catching
+  everyone. A player who joins half-way watches until the next round.
+- **end:** the result for 8 seconds, then the next vote.
+
+`/rooms` shows each room's mode. After this update, redeploy the server on
+Render (see below) or BE THE VILLAIN puts players in normal rooms.
+
 ## Privacy policy
 
 The server shows the game's privacy policy at `https://skyline-smash-room.onrender.com/privacy` (the text is in `privacy.html`). Use that address in the Meta store listing's Privacy Policy box. To put your contact email on it: Render, the skyline-smash-room service, **Environment**, add `PRIVACY_EMAIL` with the email address, and save. Until then the page shows `[CONTACT EMAIL]`. If the game starts collecting anything new, update `privacy.html` and the date at the top.

@@ -22,6 +22,7 @@ const RATE_BYTES = 400 * 1024;       // per player, per second, before we drop
 const PROTOCOL = 1;
 const KEEP_EMPTY_MS = 15 * 60 * 1000;  // how long an empty private room keeps its code
 
+const Villain = require("./villain");   // v0.22.33: Be the Villain rounds
 const rooms = new Map();             // code -> { code, public, players: Map(id -> ws) }
 let nextId = 2;                      // ids start at 2 (1 means "nobody" in the game)
 
@@ -37,11 +38,12 @@ function send(ws, obj) {
   if (ws.readyState === 1) ws.send(JSON.stringify(obj));
 }
 
-function makeRoom(isPublic) {
+function makeRoom(isPublic, mode) {
   if (rooms.size >= MAX_ROOMS) return null;
   const code = newCode();
   if (!code) return null;
-  const room = { code, public: !!isPublic, players: new Map() };
+  // mode: "free" (the normal game) or "villain" (Be the Villain, v0.22.33)
+  const room = { code, public: !!isPublic, players: new Map(), mode: mode === "villain" ? "villain" : "free" };
   rooms.set(code, room);
   return room;
 }
@@ -427,11 +429,12 @@ function enter(ws, room) {
   room.players.set(ws.id, ws);
   room.emptySince = 0;
   ws.room = room;
-  send(ws, { t: "joined", id: ws.id, code: room.code, public: room.public, peers: others, max: MAX_PLAYERS, owners: ownersIn(room) });
+  send(ws, { t: "joined", id: ws.id, code: room.code, public: room.public, peers: others, max: MAX_PLAYERS, owners: ownersIn(room), mode: room.mode });
   for (const [, other] of room.players) {
     if (other !== ws) send(other, { t: "peer_join", id: ws.id });
   }
   if (ws.owner) tellOwners(room);
+  Villain.onEnter(room, ws, send);
 }
 
 function leave(ws) {
@@ -440,6 +443,7 @@ function leave(ws) {
   room.players.delete(ws.id);
   ws.room = null;
   for (const [, other] of room.players) send(other, { t: "peer_left", id: ws.id });
+  Villain.onLeave(room, ws, send);
   if (room.players.size === 0) {
     // A private room stays open a while after everyone has gone, so its code
     // still works when a headset went to sleep (taken off to tell a friend the
@@ -481,14 +485,17 @@ function onControl(ws, text) {
       onReport(ws, m);
       break;
     case "create": {
-      const room = makeRoom(m.public === true);
+      const room = makeRoom(m.public === true, m.mode);
       if (!room) return send(ws, { t: "error", why: "full" });
       enter(ws, room);
       break;
     }
     case "random": {
-      const open = [...rooms.values()].filter(r => r.public && r.players.size < MAX_PLAYERS && r !== ws.room && (ws.owner || !kickedFrom(r.code, ws.ip)));
-      let room = open.length ? open[Math.floor(Math.random() * open.length)] : makeRoom(true);
+      // v0.22.33: a Be the Villain player only goes to villain rooms, and
+      // everyone else only to normal ones
+      const want = m.mode === "villain" ? "villain" : "free";
+      const open = [...rooms.values()].filter(r => r.public && (r.mode || "free") === want && r.players.size < MAX_PLAYERS && r !== ws.room && (ws.owner || !kickedFrom(r.code, ws.ip)));
+      let room = open.length ? open[Math.floor(Math.random() * open.length)] : makeRoom(true, want);
       if (!room) return send(ws, { t: "error", why: "full" });
       enter(ws, room);
       break;
@@ -504,6 +511,9 @@ function onControl(ws, text) {
     }
     case "leave":
       leave(ws);
+      break;
+    case "vvote": case "vcatch":
+      Villain.onMessage(ws, m, send);
       break;
     case "owner": {
       ws.ownerTries = (ws.ownerTries || 0) + 1;
@@ -583,7 +593,7 @@ const server = http.createServer((req, res) => {
     // the open public rooms, for the game's room page (newest game versions)
     const open = [...rooms.values()]
       .filter(r => r.public && r.players.size > 0 && r.players.size < MAX_PLAYERS)
-      .map(r => ({ code: r.code, n: r.players.size }))
+      .map(r => ({ code: r.code, n: r.players.size, mode: r.mode || "free" }))
       .slice(0, 20);
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     // a game that was banned asks with its player id whether it still is
@@ -593,7 +603,7 @@ const server = http.createServer((req, res) => {
       const pid = req.url.slice(q + 5).split("&")[0];
       if (validPid(pid)) ban = banLeft(pid);
     }
-    res.end(JSON.stringify({ v: PROTOCOL, bans: true, reports: true, trusted: true, ban, rooms: live, players, public: open, early: EARLY, owner_check: OWNER_KEY.length >= 8 || !!(META_APP_ID && META_APP_SECRET && OWNER_META_ID) }));
+    res.end(JSON.stringify({ v: PROTOCOL, bans: true, reports: true, trusted: true, villain: true, ban, rooms: live, players, public: open, early: EARLY, owner_check: OWNER_KEY.length >= 8 || !!(META_APP_ID && META_APP_SECRET && OWNER_META_ID) }));
     return;
   }
   res.writeHead(200, { "content-type": "text/plain" });
@@ -636,6 +646,7 @@ setInterval(() => {
 
 // Byte budget refill, and drop players whose headset went away without saying.
 setInterval(() => { for (const ws of wss.clients) ws.bytes = 0; }, 1000);
+setInterval(() => Villain.tick(rooms, send), 500);
 setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.alive) { ws.terminate(); continue; }
