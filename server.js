@@ -154,6 +154,7 @@ const trusted = new Set();   // player ids of trusted mods (always mods too)
 // good until the real Owner removes it. Only the real Owner can give or
 // remove admin; an admin can't ban the Owner or another admin.
 const admins = new Map();    // player id -> name
+const gifts = new Map();     // v0.22.39: player id -> name, worthy of the Storm Hammer for good
 const BLUE_BAN_MINS = 1440;  // a blue Ban Hammer ban lasts a day
 const seen = new Map();      // NAME -> player id, the last game seen with that name
 const pending = new Map();   // request id -> { from, fromPid, pid, name, at }
@@ -166,6 +167,7 @@ function loadLists() {
     for (const b of j.bans || []) if (validPid(b.pid)) bans.set(b.pid, { name: cleanName(b.name), until: Number(b.until) || 0 });
     for (const m of j.mods || []) if (validPid(m.pid)) { mods.set(m.pid, cleanName(m.name)); if (m.trusted === true) trusted.add(m.pid); }
     for (const a of Array.isArray(j.admins) ? j.admins : []) if (validPid(a.pid)) admins.set(a.pid, cleanName(a.name));
+    for (const a of Array.isArray(j.worthy) ? j.worthy : []) if (validPid(a.pid)) gifts.set(a.pid, cleanName(a.name));
     for (const [n, pid] of Object.entries(j.seen || {})) if (validPid(pid)) seen.set(cleanName(n), pid);
     for (const r of (Array.isArray(j.reports) ? j.reports : []).slice(-100)) {
       const rid = Number(r.rid);
@@ -184,6 +186,7 @@ function saveLists() {
     bans: [...bans].map(([pid, b]) => ({ pid, name: b.name, until: b.until })),
     mods: modList(),
     admins: adminList(),
+    worthy: worthyList(),
     seen: Object.fromEntries([...seen].slice(-2000)),
     reports: [...reports.values()].slice(-100),
   };
@@ -193,6 +196,7 @@ function saveLists() {
   } catch (e) { console.log("couldn't save the lists:", e.message); }
 }
 
+function worthyList() { return [...gifts].map(([pid, name]) => ({ pid, name })); }
 function adminList() { return [...admins].map(([pid, name]) => ({ pid, name })); }
 function modList() { return [...mods].map(([pid, name]) => (trusted.has(pid) ? { pid, name, trusted: true } : { pid, name })); }
 
@@ -276,6 +280,7 @@ function sendLists(ws) {
     bans: [...bans].filter(([pid]) => banLeft(pid) !== 0).map(([pid, b]) => ({ pid, name: b.name, until: b.until, left: b.until ? b.until - now : -1 })),
     mods: modList(),
     admins: adminList(),
+    worthy: worthyList(),
   });
 }
 
@@ -455,11 +460,13 @@ function onTools(ws, m) {
       }
       for (const x of (Array.isArray(m.mods) ? m.mods : []).slice(0, 500)) if (validPid(x.pid)) { mods.set(x.pid, cleanName(x.name)); if (x.trusted === true) trusted.add(x.pid); }
       for (const x of (Array.isArray(m.admins) ? m.admins : []).slice(0, 100)) if (validPid(x.pid)) admins.set(x.pid, cleanName(x.name));
+      for (const x of (Array.isArray(m.worthy) ? m.worthy : []).slice(0, 500)) if (validPid(x.pid)) gifts.set(x.pid, cleanName(x.name));
       fresh = false;
       saveLists();
       for (const [pid] of bans) for (const w of socketsOf(pid)) if (!w.owner) { send(w, { t: "banned", left: banLeft(pid) }); leave(w); }
       for (const [pid] of mods) for (const w of socketsOf(pid)) send(w, { t: "mod", on: true, trusted: trusted.has(pid) });
       for (const [pid] of admins) for (const w of socketsOf(pid)) setAdmin(w, true);
+      for (const [pid] of gifts) for (const w of socketsOf(pid)) send(w, { t: "worthy_me", on: true, quiet: true });
       return sendLists(ws);
     }
   }
@@ -516,11 +523,12 @@ function onControl(ws, text) {
         while (seen.size > 5000) seen.delete(seen.keys().next().value);
         if (mods.has(ws.pid) && mods.get(ws.pid) !== ws.name) { mods.set(ws.pid, ws.name); saveLists(); }
         if (admins.has(ws.pid) && admins.get(ws.pid) !== ws.name) { admins.set(ws.pid, ws.name); saveLists(); }
+        if (gifts.has(ws.pid) && gifts.get(ws.pid) !== ws.name) { gifts.set(ws.pid, ws.name); saveLists(); }
         const b = bans.get(ws.pid);
         if (b && b.name !== ws.name) b.name = ws.name;
       }
       const isAdmin = !!(ws.pid && admins.has(ws.pid));
-      send(ws, { t: "you", mod: !!(ws.pid && mods.has(ws.pid)), trusted: !!(ws.pid && trusted.has(ws.pid)), admin: isAdmin, banned: banLeft(ws.pid) });
+      send(ws, { t: "you", mod: !!(ws.pid && mods.has(ws.pid)), trusted: !!(ws.pid && trusted.has(ws.pid)), admin: isAdmin, banned: banLeft(ws.pid), worthy: !!(ws.pid && gifts.has(ws.pid)) });
       if (isAdmin) setAdmin(ws, true);
       if (!ws.owner && banLeft(ws.pid) !== 0 && ws.room) leave(ws);
       break;
@@ -562,7 +570,7 @@ function onControl(ws, text) {
     case "vvote": case "vhit": case "vrip":
       Villain.onMessage(ws, m, send);
       break;
-    case "worthy": case "hlift": case "hdrop": case "hback":
+    case "worthy": case "worthy_name": case "hlift": case "hdrop": case "hback":
       Worthy.onMessage(ws, m, send);
       break;
     case "owner": {
@@ -653,7 +661,7 @@ const server = http.createServer((req, res) => {
       const pid = req.url.slice(q + 5).split("&")[0];
       if (validPid(pid)) ban = banLeft(pid);
     }
-    res.end(JSON.stringify({ v: PROTOCOL, bans: true, reports: true, trusted: true, admins: true, villain: true, worthy: true, ban, rooms: live, players, public: open, early: EARLY, owner_check: OWNER_KEY.length >= 8 || !!(META_APP_ID && META_APP_SECRET && OWNER_META_ID) }));
+    res.end(JSON.stringify({ v: PROTOCOL, bans: true, reports: true, trusted: true, admins: true, villain: true, worthy: true, worthy2: true, ban, rooms: live, players, public: open, early: EARLY, owner_check: OWNER_KEY.length >= 8 || !!(META_APP_ID && META_APP_SECRET && OWNER_META_ID) }));
     return;
   }
   res.writeHead(200, { "content-type": "text/plain" });
@@ -706,4 +714,5 @@ setInterval(() => {
 }, 20000);
 
 loadLists();
+Worthy.init({ gifts, save: saveLists, socketsOf, findTarget, cleanName, listsToOwners: () => { for (const o of owners()) sendLists(o); } });
 server.listen(PORT, () => console.log(`Skyline Smash room server on port ${PORT}`));
