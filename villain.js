@@ -124,7 +124,9 @@ function onLeave(room, ws, send, now = Date.now()) {
     v.phase = "wait";
     v.endsAt = 0;
   }
-  if (room.players.size > 0) tell(room, send, now);
+  // the last one out: start clean, so the next visitor never lands in an old round
+  if (room.players.size === 0) { room.v = fresh(); return; }
+  tell(room, send, now);
 }
 
 function onMessage(ws, m, send, now = Date.now()) {

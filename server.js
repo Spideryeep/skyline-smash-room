@@ -22,8 +22,8 @@ const RATE_BYTES = 400 * 1024;       // per player, per second, before we drop
 const PROTOCOL = 1;
 const KEEP_EMPTY_MS = 15 * 60 * 1000;  // how long an empty private room keeps its code
 
-const Villain = require("./villain");
-const Worthy = require("./worthy");     // v0.22.35: the Owner makes players worthy of the Storm Hammer   // v0.22.33: Be the Villain rounds
+const Villain = require("./villain");   // v0.22.33: Be the Villain rounds
+const Worthy = require("./worthy");     // v0.22.35: the Owner makes players worthy of the Storm Hammer
 const rooms = new Map();             // code -> { code, public, players: Map(id -> ws) }
 let nextId = 2;                      // ids start at 2 (1 means "nobody" in the game)
 
