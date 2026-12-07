@@ -135,7 +135,7 @@ Render (see below) or BE THE VILLAIN puts players in normal rooms.
 
 ## Privacy policy
 
-The server shows the game's privacy policy at `https://skyline-smash-room.onrender.com/privacy` (the text is in `privacy.html`). Use that address in the Meta store listing's Privacy Policy box. To put your contact email on it: Render, the skyline-smash-room service, **Environment**, add `PRIVACY_EMAIL` with the email address, and save. Until then the page shows `[CONTACT EMAIL]`. If the game starts collecting anything new, update `privacy.html` and the date at the top.
+The server shows the game's privacy policy at `https://skyline-smash-room.onrender.com/privacy` (the text is in `privacy.html`). Use that address in the Meta store listing's Privacy Policy box. To put your contact email on it: Render, the skyline-smash-room service, **Environment**, add `PRIVACY_EMAIL` with the email address, and save. Until then `/privacy` shows a red "Privacy policy not set up yet" error page (never a placeholder), and the server log says `PRIVACY_EMAIL is not set`. The email appears in the policy's Deleting your information section and in Contact. If the game starts collecting anything new, update `privacy.html` and the date at the top.
 
 ## Website
 

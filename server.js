@@ -597,18 +597,32 @@ const EARLY = !/^(off|false|0|no)$/i.test(String(process.env.EARLY_ACCESS || "on
 // The privacy policy for the Meta store listing: <server address>/privacy.
 // Put the contact email in the PRIVACY_EMAIL environment variable on Render.
 const PRIVACY_EMAIL = String(process.env.PRIVACY_EMAIL || "").trim();
+// The policy is never published without a real contact email (Meta's Data Use
+// Checkup needs one in it for deletion requests): with PRIVACY_EMAIL missing
+// or not an email address, /privacy shows a "not set up" error page instead,
+// and the server says so loudly in its log.
+const PRIVACY_OK = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(PRIVACY_EMAIL);
 function privacyPage() {
   let page;
   try { page = fs.readFileSync(path.join(__dirname, "privacy.html"), "utf8"); } catch { return null; }
-  return page.replace("{{CONTACT}}", contactHtml());
+  if (!PRIVACY_OK) return null;
+  return page.split("{{CONTACT}}").join(contactHtml());
 }
 function contactHtml() {
   const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  return /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(PRIVACY_EMAIL)
+  return PRIVACY_OK
     ? `<a href="mailto:${esc(PRIVACY_EMAIL)}">${esc(PRIVACY_EMAIL)}</a>`
-    : "[CONTACT EMAIL]";
+    : `the address on our <a href="/privacy">privacy page</a>`;
 }
 const PRIVACY = privacyPage();
+const PRIVACY_MISSING_PAGE = `<!doctype html><meta charset="utf-8"><title>Privacy policy not set up</title>
+<body style="font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px">
+<h1 style="color:#b00020">Privacy policy not set up yet</h1>
+<p>This server has no contact email for privacy and data deletion requests, so the policy is not shown.</p>
+<p>Server owner: on Render, open this service, go to <b>Environment</b>, add <b>PRIVACY_EMAIL</b> with your contact email, and save.</p></body>`;
+if (!PRIVACY_OK) {
+  console.error("!!! PRIVACY_EMAIL is not set (or not an email address): /privacy shows an error page until you set it on Render (Environment tab).");
+}
 
 // The game's homepage (the Website field of the Meta store listing): the
 // server's own address, e.g. https://skyline-smash-room.onrender.com/
@@ -618,13 +632,16 @@ const SITE_FILES = { "icon.png": "image/png", "shot1.jpg": "image/jpeg", "shot2.
 function homePage() {
   let page;
   try { page = fs.readFileSync(path.join(SITE_DIR, "index.html"), "utf8"); } catch { return null; }
-  return page.replace("{{CONTACT}}", contactHtml());
+  return page.split("{{CONTACT}}").join(contactHtml());
 }
 const HOME = homePage();
 
 const server = http.createServer((req, res) => {
   if (req.url && /^\/privacy(\.html)?\/?(\?.*)?$/.test(req.url)) {
-    if (!PRIVACY) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("Not found\n"); }
+    if (!PRIVACY) {
+      res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return res.end(PRIVACY_MISSING_PAGE);
+    }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "max-age=300" });
     return res.end(PRIVACY);
   }
