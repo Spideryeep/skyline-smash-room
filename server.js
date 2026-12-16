@@ -201,7 +201,9 @@ function adminList() { return [...admins].map(([pid, name]) => ({ pid, name }));
 function modList() { return [...mods].map(([pid, name]) => (trusted.has(pid) ? { pid, name, trusted: true } : { pid, name })); }
 
 function validPid(pid) { return typeof pid === "string" && /^[a-f0-9]{16,64}$/.test(pid); }
-function cleanName(n) { return String(n || "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim().slice(0, 12); }
+// Names: capitals, numbers, spaces and . _ - (Meta names like SPIDER8413.2022), at most 20.
+const NAME_MAX = 20;
+function cleanName(n) { return String(n || "").toUpperCase().replace(/[^A-Z0-9 ._-]/g, "").trim().slice(0, NAME_MAX).trim(); }
 
 // ms of ban left: 0 = not banned, -1 = forever
 function banLeft(pid) {
