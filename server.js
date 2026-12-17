@@ -15,7 +15,10 @@ const path = require("path");
 const { WebSocketServer } = require("ws");
 
 const PORT = parseInt(process.env.PORT || "8080", 10);
-const MAX_PLAYERS = 8;
+// v0.22.55 (Leo: "more public lobbies ... only 24 people in a lobby, so it
+// doesn't lag that much"): up to 24 a room. RANDOM fills the busiest public
+// room that still has space, and opens a new public room once they're all full.
+const MAX_PLAYERS = 24;
 const MAX_ROOMS = 500;
 const MAX_FRAME = 256 * 1024;        // biggest single message a player may send
 const RATE_BYTES = 400 * 1024;       // per player, per second, before we drop
@@ -552,7 +555,10 @@ function onControl(ws, text) {
       // everyone else only to normal ones
       const want = m.mode === "villain" ? "villain" : "free";
       const open = [...rooms.values()].filter(r => r.public && (r.mode || "free") === want && r.players.size < MAX_PLAYERS && r !== ws.room && (ws.owner || !kickedFrom(r.code, ws.ip)));
-      let room = open.length ? open[Math.floor(Math.random() * open.length)] : makeRoom(true, want);
+      // the busiest one with space first (players meet each other), a new one when all are full
+      let room = null;
+      for (const r of open) if (!room || r.players.size > room.players.size) room = r;
+      if (!room) room = makeRoom(true, want);
       if (!room) return send(ws, { t: "error", why: "full" });
       enter(ws, room);
       break;
