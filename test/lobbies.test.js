@@ -6,6 +6,7 @@ const { spawn } = require("child_process");
 const os = require("os");
 const path = require("path");
 const WebSocket = require("ws");
+const http = require("http");
 
 const PORT = 19000 + Math.floor(Math.random() * 1000);
 const URL = `ws://127.0.0.1:${PORT}`;
@@ -67,6 +68,8 @@ async function main() {
     n.say({ t: "random" });
     const j2 = await n.wait("joined");
     check(j2 && j2.code === first, "a free place in the busier lobby is filled first");
+    const st = await new Promise((res) => http.get(`http://127.0.0.1:${PORT}/rooms`, (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => res(JSON.parse(b))); }));
+    check(st && st.max === 24, "the server's /rooms page says 24 a room");
     const code = first;
     const x = await client(31);
     all.push(x);
